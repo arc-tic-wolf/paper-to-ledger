@@ -11,7 +11,7 @@ from typing import Optional
 
 from paper_to_ledger.accounting_client import AccountingAPIClient
 from paper_to_ledger.config import Settings, get_settings
-from paper_to_ledger.extractor import GeminiInvoiceExtractor
+from paper_to_ledger.extractor import create_extractor
 from paper_to_ledger.models import ExtractedInvoice, InvoiceRecord
 from paper_to_ledger.verifier import verify_invoice
 
@@ -39,7 +39,7 @@ class IntakePipeline:
             base_url=self.settings.accounting_api_url,
             api_key=self.settings.accounting_api_key,
         )
-        self.extractor = GeminiInvoiceExtractor(self.settings)
+        self.extractor = create_extractor(self.settings)
         self._lock = threading.Lock()
         self._records: dict[str, InvoiceRecord] = {}
         self._load_state()
@@ -97,7 +97,7 @@ class IntakePipeline:
         try:
             # Refresh settings in case user updated .env while server is running
             self.settings = get_settings()
-            self.extractor = GeminiInvoiceExtractor(self.settings)
+            self.extractor = create_extractor(self.settings)
 
             extracted, usage = self.extractor.extract(file_path)
             partners = self.accounting.get_partners()

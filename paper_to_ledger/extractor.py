@@ -1,21 +1,26 @@
-"""Multimodal invoice extractor powered by Gemini via the google-genai Interactions API."""
+"""Pluggable multimodal invoice extractors (Gemini, OpenAI and Anthropic Claude)."""
 
 from __future__ import annotations
 
 import base64
+import json
 import mimetypes
 import time
 from pathlib import Path
-from typing import Tuple
+from typing import Protocol, Tuple
 
+import httpx
 from google import genai
 
 from paper_to_ledger.config import Settings
 from paper_to_ledger.models import ExtractedInvoice, UsageMetrics
 
-# Approximate Gemini 3.5 Flash-Lite pricing per 1M tokens (USD) for cost visibility
-INPUT_COST_PER_M_USD = 0.10
-OUTPUT_COST_PER_M_USD = 0.40
+# Approximate paid-tier pricing per 1M tokens (USD) for cost visibility
+PRICING_PER_M_USD: dict[str, tuple[float, float]] = {
+    "gemini": (0.10, 0.40),     # Gemini 3.5 Flash-Lite
+    "openai": (0.40, 1.60),     # GPT-4.1-mini
+    "anthropic": (3.00, 15.00), # Claude Sonnet
+}
 
 SYSTEM_PROMPT = """\
 You are a precision Japanese accounting document extraction engine.
@@ -54,7 +59,16 @@ USER_PROMPT = (
 
 
 class MissingAPIKeyError(RuntimeError):
-    """Raised when live extraction is requested without GEMINI_API_KEY configured."""
+    """Raised when live extraction is requested without an active provider API key."""
+
+
+class InvoiceExtractor(Protocol):
+    """Common interface implemented by all multimodal LLM extraction providers."""
+
+    provider: str
+    model: str
+
+    def extract(self, file_path: Path) -> Tuple[ExtractedInvoice, UsageMetrics]: ...
 
 
 def detect_media(file_path: Path) -> tuple[str, str]:
@@ -67,8 +81,27 @@ def detect_media(file_path: Path) -> tuple[str, str]:
     return "image", mime_type
 
 
+def _estimate_cost(provider: str, input_tokens: int, output_tokens: int) -> float:
+    in_rate, out_rate = PRICING_PER_M_USD.get(provider, (0.10, 0.40))
+    return round((input_tokens / 1_000_000) * in_rate + (output_tokens / 1_000_000) * out_rate, 6)
+
+
+def _strip_json_fences(raw: str) -> str:
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    return text
+
+
 class GeminiInvoiceExtractor:
-    """Extracts structured Japanese invoices using Gemini Interactions API."""
+    """Extracts structured Japanese invoices using Google Gemini Interactions API."""
+
+    provider = "gemini"
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -77,12 +110,11 @@ class GeminiInvoiceExtractor:
     def extract(self, file_path: Path) -> Tuple[ExtractedInvoice, UsageMetrics]:
         if not self.settings.gemini_api_key:
             raise MissingAPIKeyError(
-                "GEMINI_API_KEY is not set. Add it to .env (see .env.example) to run live extraction."
+                "GEMINI_API_KEY is not set. Add GEMINI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY to .env."
             )
 
         content_type, mime_type = detect_media(file_path)
-        raw_bytes = file_path.read_bytes()
-        b64_data = base64.b64encode(raw_bytes).decode("utf-8")
+        b64_data = base64.b64encode(file_path.read_bytes()).decode("utf-8")
 
         client = genai.Client(api_key=self.settings.gemini_api_key)
         started = time.perf_counter()
@@ -123,7 +155,7 @@ class GeminiInvoiceExtractor:
                 raise
 
         if interaction is None:
-            raise RuntimeError(f"Extraction failed for {file_path.name}: {last_err}")
+            raise RuntimeError(f"Gemini extraction failed for {file_path.name}: {last_err}")
 
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         output_text = interaction.output_text
@@ -132,22 +164,260 @@ class GeminiInvoiceExtractor:
                 f"Gemini returned an empty response for {file_path.name} (status={getattr(interaction, 'status', 'unknown')})"
             )
 
-        extracted = ExtractedInvoice.model_validate_json(output_text)
+        extracted = ExtractedInvoice.model_validate_json(_strip_json_fences(output_text))
 
         usage_obj = getattr(interaction, "usage", None)
         input_tokens = int(getattr(usage_obj, "total_input_tokens", 0) or getattr(usage_obj, "input_tokens", 0) or 0)
         output_tokens = int(getattr(usage_obj, "total_output_tokens", 0) or getattr(usage_obj, "output_tokens", 0) or 0)
         total_tokens = int(getattr(usage_obj, "total_tokens", 0) or (input_tokens + output_tokens))
-        est_cost = (input_tokens / 1_000_000) * INPUT_COST_PER_M_USD + (
-            output_tokens / 1_000_000
-        ) * OUTPUT_COST_PER_M_USD
 
         metrics = UsageMetrics(
             model=self.model,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=total_tokens,
-            estimated_cost_usd=round(est_cost, 6),
+            estimated_cost_usd=_estimate_cost(self.provider, input_tokens, output_tokens),
             latency_ms=elapsed_ms,
         )
         return extracted, metrics
+
+
+class OpenAIInvoiceExtractor:
+    """Extracts structured Japanese invoices via OpenAI Responses API (native PDF & image)."""
+
+    provider = "openai"
+    endpoint = "https://api.openai.com/v1/responses"
+
+    def __init__(self, settings: Settings, http_client: httpx.Client | None = None) -> None:
+        self.settings = settings
+        self.model = settings.openai_model
+        self._http_client = http_client
+
+    def _build_payload(self, file_path: Path) -> dict:
+        content_type, mime_type = detect_media(file_path)
+        b64_data = base64.b64encode(file_path.read_bytes()).decode("utf-8")
+        data_uri = f"data:{mime_type};base64,{b64_data}"
+
+        if content_type == "document":
+            media_block = {
+                "type": "input_file",
+                "filename": file_path.name,
+                "file_data": data_uri,
+            }
+        else:
+            media_block = {
+                "type": "input_image",
+                "image_url": data_uri,
+            }
+
+        schema = ExtractedInvoice.model_json_schema()
+        return {
+            "model": self.model,
+            "instructions": SYSTEM_PROMPT,
+            "temperature": 0.0,
+            "store": False,
+            "input": [
+                {
+                    "role": "user",
+                    "content": [
+                        media_block,
+                        {"type": "input_text", "text": USER_PROMPT},
+                    ],
+                }
+            ],
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "extracted_invoice",
+                    "schema": schema,
+                    "strict": False,
+                }
+            },
+        }
+
+    def extract(self, file_path: Path) -> Tuple[ExtractedInvoice, UsageMetrics]:
+        if not self.settings.openai_api_key:
+            raise MissingAPIKeyError("OPENAI_API_KEY is not set in .env.")
+
+        payload = self._build_payload(file_path)
+        headers = {
+            "Authorization": f"Bearer {self.settings.openai_api_key}",
+            "Content-Type": "application/json",
+        }
+        started = time.perf_counter()
+
+        resp_data: dict | None = None
+        client = self._http_client or httpx.Client(timeout=90.0)
+        close_after = self._http_client is None
+        try:
+            for attempt in range(4):
+                resp = client.post(self.endpoint, headers=headers, json=payload)
+                if resp.status_code in (429, 503) and attempt < 3:
+                    time.sleep(2 ** (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                resp_data = resp.json()
+                break
+        finally:
+            if close_after:
+                client.close()
+
+        if resp_data is None:
+            raise RuntimeError(f"OpenAI extraction failed for {file_path.name}")
+
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        output_text = resp_data.get("output_text")
+        if not output_text:
+            # Extract from Responses API output message blocks
+            parts = []
+            for item in resp_data.get("output", []):
+                for block in item.get("content", []):
+                    if block.get("type") in ("output_text", "text") and block.get("text"):
+                        parts.append(block["text"])
+            output_text = "".join(parts)
+
+        if not output_text:
+            raise RuntimeError(f"OpenAI returned an empty response for {file_path.name}")
+
+        extracted = ExtractedInvoice.model_validate_json(_strip_json_fences(output_text))
+
+        usage = resp_data.get("usage", {})
+        input_tokens = int(usage.get("input_tokens", 0) or 0)
+        output_tokens = int(usage.get("output_tokens", 0) or 0)
+        total_tokens = int(usage.get("total_tokens", 0) or (input_tokens + output_tokens))
+
+        metrics = UsageMetrics(
+            model=self.model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+            estimated_cost_usd=_estimate_cost(self.provider, input_tokens, output_tokens),
+            latency_ms=elapsed_ms,
+        )
+        return extracted, metrics
+
+
+class AnthropicInvoiceExtractor:
+    """Extracts structured Japanese invoices via Anthropic Messages API (native PDF & image)."""
+
+    provider = "anthropic"
+    endpoint = "https://api.anthropic.com/v1/messages"
+    api_version = "2023-06-01"
+
+    def __init__(self, settings: Settings, http_client: httpx.Client | None = None) -> None:
+        self.settings = settings
+        self.model = settings.anthropic_model
+        self._http_client = http_client
+
+    def _build_payload(self, file_path: Path) -> dict:
+        content_type, mime_type = detect_media(file_path)
+        b64_data = base64.b64encode(file_path.read_bytes()).decode("utf-8")
+
+        media_block = {
+            "type": "document" if content_type == "document" else "image",
+            "source": {
+                "type": "base64",
+                "media_type": mime_type,
+                "data": b64_data,
+            },
+        }
+
+        return {
+            "model": self.model,
+            "max_tokens": 4096,
+            "temperature": 0.0,
+            "system": SYSTEM_PROMPT,
+            "tools": [
+                {
+                    "name": "record_invoice",
+                    "description": "Record the structured Japanese invoice fields extracted from the document.",
+                    "input_schema": ExtractedInvoice.model_json_schema(),
+                }
+            ],
+            "tool_choice": {"type": "tool", "name": "record_invoice"},
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        media_block,
+                        {"type": "text", "text": USER_PROMPT},
+                    ],
+                }
+            ],
+        }
+
+    def extract(self, file_path: Path) -> Tuple[ExtractedInvoice, UsageMetrics]:
+        if not self.settings.anthropic_api_key:
+            raise MissingAPIKeyError("ANTHROPIC_API_KEY is not set in .env.")
+
+        payload = self._build_payload(file_path)
+        headers = {
+            "x-api-key": self.settings.anthropic_api_key,
+            "anthropic-version": self.api_version,
+            "Content-Type": "application/json",
+        }
+        started = time.perf_counter()
+
+        resp_data: dict | None = None
+        client = self._http_client or httpx.Client(timeout=90.0)
+        close_after = self._http_client is None
+        try:
+            for attempt in range(4):
+                resp = client.post(self.endpoint, headers=headers, json=payload)
+                if resp.status_code in (429, 529) and attempt < 3:
+                    time.sleep(2 ** (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                resp_data = resp.json()
+                break
+        finally:
+            if close_after:
+                client.close()
+
+        if resp_data is None:
+            raise RuntimeError(f"Anthropic extraction failed for {file_path.name}")
+
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+
+        tool_input = None
+        text_fallback = None
+        for block in resp_data.get("content", []):
+            if block.get("type") == "tool_use" and block.get("name") == "record_invoice":
+                tool_input = block.get("input")
+                break
+            if block.get("type") == "text" and block.get("text"):
+                text_fallback = block["text"]
+
+        if tool_input is not None:
+            extracted = ExtractedInvoice.model_validate(tool_input)
+        elif text_fallback:
+            extracted = ExtractedInvoice.model_validate_json(_strip_json_fences(text_fallback))
+        else:
+            raise RuntimeError(f"Anthropic returned no structured invoice data for {file_path.name}")
+
+        usage = resp_data.get("usage", {})
+        input_tokens = int(usage.get("input_tokens", 0) or 0)
+        output_tokens = int(usage.get("output_tokens", 0) or 0)
+        total_tokens = input_tokens + output_tokens
+
+        metrics = UsageMetrics(
+            model=self.model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+            estimated_cost_usd=_estimate_cost(self.provider, input_tokens, output_tokens),
+            latency_ms=elapsed_ms,
+        )
+        return extracted, metrics
+
+
+def create_extractor(settings: Settings) -> InvoiceExtractor:
+    """Instantiate the active multimodal extractor based on LLM_PROVIDER and configured keys."""
+    provider = settings.active_provider
+    if provider == "openai":
+        return OpenAIInvoiceExtractor(settings)
+    if provider == "anthropic":
+        return AnthropicInvoiceExtractor(settings)
+    if provider == "gemini":
+        return GeminiInvoiceExtractor(settings)
+    raise ValueError(f"Unsupported LLM_PROVIDER '{provider}'. Choose 'auto', 'gemini', 'openai' or 'anthropic'.")

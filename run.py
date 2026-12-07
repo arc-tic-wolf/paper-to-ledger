@@ -63,11 +63,11 @@ def main() -> None:
     print("=" * 64)
     print(f"  Review Workbench : {ui_url}")
     print(f"  Accounting API   : {settings.accounting_api_url}")
-    print(f"  Gemini Model     : {settings.gemini_model}")
-    if settings.gemini_api_key:
-        print("  Gemini API Key   : Configured (.env)")
+    print(f"  LLM Provider     : {settings.active_provider} ({settings.active_model})")
+    if settings.is_llm_configured:
+        print("  LLM API Key      : Configured (.env)")
     else:
-        print("  Gemini API Key   : NOT SET - add GEMINI_API_KEY to .env")
+        print("  LLM API Key      : NOT SET - add GEMINI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY to .env")
     print("  Press Ctrl+C to stop both services.")
     print("=" * 64 + "\n")
 

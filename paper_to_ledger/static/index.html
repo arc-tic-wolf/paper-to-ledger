@@ -535,7 +535,7 @@
   </header>
 
   <div class="banner" id="key-banner">
-    <strong>GEMINI_API_KEY is not configured.</strong> Copy <code>.env.example</code> to <code>.env</code>, add your Gemini API key from Google AI Studio, and click <strong>Process All Invoices</strong> (no server restart needed).
+    <strong>No LLM API key configured.</strong> Copy <code>.env.example</code> to <code>.env</code>, add <code>GEMINI_API_KEY</code>, <code>OPENAI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code>, and click <strong>Process All Invoices</strong> (no server restart needed).
   </div>
 
   <section class="kpis">
@@ -591,7 +591,7 @@
       <div class="panel" style="grid-column: 1 / -1;">
         <div class="empty-state">
           <h3>Select an invoice on the left or click "Process All Invoices"</h3>
-          <p>Each invoice is extracted with Gemini 3.5 Flash-Lite and gated by 8 deterministic accounting checks before touching the ledger.</p>
+          <p>Each invoice is extracted via your configured multimodal LLM (Gemini, OpenAI or Claude) and gated by 8 deterministic accounting checks before touching the ledger.</p>
         </div>
       </div>
     </section>
@@ -690,10 +690,10 @@
       const dotApi = document.getElementById('dot-api');
       dotApi.className = 'dot ' + (statusRes.accounting_api_ok ? 'ok' : 'err');
       const dotLlm = document.getElementById('dot-llm');
-      dotLlm.className = 'dot ' + (statusRes.gemini_configured ? 'ok' : 'warn');
+      dotLlm.className = 'dot ' + (statusRes.llm_configured ? 'ok' : 'warn');
       document.getElementById('llm-label').textContent =
-        statusRes.gemini_model + (statusRes.gemini_configured ? ' · Key OK' : ' · No Key');
-      document.getElementById('key-banner').style.display = statusRes.gemini_configured ? 'none' : 'block';
+        `${statusRes.llm_provider}: ${statusRes.llm_model}` + (statusRes.llm_configured ? ' · Key OK' : ' · No Key');
+      document.getElementById('key-banner').style.display = statusRes.llm_configured ? 'none' : 'block';
 
       // KPIs
       document.getElementById('kpi-auto').textContent = statusRes.counts.auto_registered || 0;
