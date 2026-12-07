@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Paper-to-Ledger — AI Invoice Intake & Verification Workbench</title>
+  <style>
+    :root {
+      --bg: #292D3E;
+      --surface: #1E2130;
+      --card: #32374D;
+      --border: #444A66;
+      --text: #EEFFFF;
+      --text-dim: #A6ACCD;
+      --muted: #676E95;
+      --blue: #82AAFF;
+      --purple: #C792EA;
+      --cyan: #89DDFF;
+      --green: #C3E88D;
+      --yellow: #FFCB6B;
+      --red: #F07178;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans JP", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+
+    /* Header */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--blue), var(--purple));
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      color: var(--surface);
+      font-size: 16px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .brand span {
+      display: block;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.ok { background: var(--green); }
+    .dot.warn { background: var(--yellow); }
+    .dot.err { background: var(--red); }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button, .btn-upload {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    button:hover:not(:disabled), .btn-upload:hover {
+      border-color: var(--blue);
+      background: #3a405a;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.primary {
+      background: var(--blue);
+      color: var(--surface);
+      border-color: var(--blue);
+    }
+    button.primary:hover:not(:disabled) { background: #9abaff; }
+    button.success {
+      background: var(--green);
+      color: var(--surface);
+      border-color: var(--green);
+    }
+    button.success:hover:not(:disabled) { background: #d4f0a8; }
+    button.danger {
+      background: transparent;
+      color: var(--red);
+      border-color: rgba(240, 113, 120, 0.45);
+    }
+    button.danger:hover:not(:disabled) {
+      background: rgba(240, 113, 120, 0.15);
+      border-color: var(--red);
+    }
+    button.small { padding: 5px 10px; font-size: 12px; }
+
+    /* Banner */
+    .banner {
+      margin: 14px 24px 0;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--yellow);
+      background: rgba(255, 203, 107, 0.1);
+      color: var(--yellow);
+      font-size: 13px;
+      display: none;
+    }
+    .banner code {
+      background: var(--surface);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--cyan);
+    }
+
+    /* KPI Strip */
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 12px;
+      padding: 16px 24px 8px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-dim);
+    }
+    .kpi-val {
+      font-size: 22px;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      gap: 6px;
+      padding: 8px 24px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      padding: 10px 16px;
+      color: var(--text-dim);
+      font-weight: 600;
+    }
+    .tab.active {
+      color: var(--blue);
+      border-bottom-color: var(--blue);
+    }
+
+    /* Main Layout */
+    .workspace {
+      display: grid;
+      grid-template-columns: 290px 1fr;
+      gap: 16px;
+      padding: 16px 24px 24px;
+      min-height: calc(100vh - 230px);
+    }
+    @media (max-width: 1024px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      max-height: calc(100vh - 245px);
+    }
+    .filter-bar {
+      display: flex;
+      gap: 4px;
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .filter-btn {
+      padding: 4px 8px;
+      font-size: 11px;
+      border-radius: 6px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-dim);
+    }
+    .filter-btn.active {
+      background: var(--card);
+      border-color: var(--blue);
+      color: var(--text);
+    }
+    .invoice-list {
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .inv-item {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .inv-item:hover { border-color: var(--border); }
+    .inv-item.selected {
+      background: var(--card);
+      border-color: var(--blue);
+    }
+    .inv-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .inv-filename { font-weight: 600; font-size: 13px; }
+    .inv-meta {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 4px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* Status Badges */
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .badge.auto_registered, .badge.human_approved { background: rgba(195, 232, 141, 0.16); color: var(--green); }
+    .badge.needs_review { background: rgba(255, 203, 107, 0.18); color: var(--yellow); }
+    .badge.duplicate_blocked { background: rgba(199, 146, 234, 0.18); color: var(--purple); }
+    .badge.rejected, .badge.error { background: rgba(240, 113, 120, 0.18); color: var(--red); }
+    .badge.pending { background: rgba(103, 110, 149, 0.25); color: var(--text-dim); }
+
+    /* Workbench Split Pane */
+    .detail-pane {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+      gap: 16px;
+      min-height: 620px;
+    }
+    @media (max-width: 1280px) {
+      .detail-pane { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .panel-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: rgba(50, 55, 77, 0.45);
+    }
+    .panel-header h2 { margin: 0; font-size: 14px; }
+    .panel-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    /* Document Viewer */
+    .doc-frame {
+      width: 100%;
+      height: 680px;
+      border: none;
+      border-radius: 8px;
+      background: #F8FAFC;
+    }
+    .doc-img-wrap {
+      background: #F8FAFC;
+      border-radius: 8px;
+      padding: 8px;
+      overflow: auto;
+      max-height: 680px;
+      text-align: center;
+    }
+    .doc-img-wrap img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 4px;
+    }
+
+    /* Verification Checks */
+    .check-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .check-row {
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 12px;
+    }
+    .check-row.pass { border-left: 3px solid var(--green); }
+    .check-row.warn { border-left: 3px solid var(--yellow); }
+    .check-row.fail { border-left: 3px solid var(--red); background: rgba(240, 113, 120, 0.08); }
+    .check-head {
+      display: flex;
+      justify-content: space-between;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+    .check-row.pass .check-state { color: var(--green); }
+    .check-row.warn .check-state { color: var(--yellow); }
+    .check-row.fail .check-state { color: var(--red); }
+
+    /* Form Controls */
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .field label {
+      display: block;
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      outline: none;
+      border-color: var(--blue);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      margin-bottom: 14px;
+    }
+    th, td {
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    th {
+      color: var(--text-dim);
+      font-size: 11px;
+      text-transform: uppercase;
+      background: rgba(41, 45, 62, 0.6);
+    }
+    td input, td select {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 4px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .totals-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+    .totals-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .recalc-hint {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--cyan);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .action-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Ledger View */
+    .ledger-view {
+      padding: 16px 24px 24px;
+      display: none;
+    }
+    .ledger-grid {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 1024px) {
+      .ledger-grid { grid-template-columns: 1fr; }
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 60px 24px;
+      color: var(--text-dim);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--surface);
+      border: 1px solid var(--blue);
+      color: var(--text);
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.35);
+      display: none;
+      z-index: 999;
+      max-width: 420px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-logo">P→L</div>
+      <div>
+        <h1>Paper-to-Ledger</h1>
+        <span>AI Invoice Intake · Deterministic Verification Gate · Human-in-the-Loop Workbench</span>
+      </div>
+    </div>
+
+    <div class="header-meta">
+      <span class="pill" id="pill-api"><span class="dot" id="dot-api"></span> Accounting API :8080</span>
+      <span class="pill" id="pill-llm"><span class="dot" id="dot-llm"></span> <span id="llm-label">Gemini</span></span>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="btn-process-all" onclick="processAll()">Process All Invoices</button>
+      <label class="btn-upload">
+        Upload PDF / JPG
+        <input type="file" id="file-upload" accept=".pdf,.jpg,.jpeg,.png" style="display:none" onchange="uploadFile(event)" />
+      </label>
+      <button class="danger" id="btn-reset" onclick="resetAll()">Reset Ledger</button>
+    </div>
+  </header>
+
+  <div class="banner" id="key-banner">
+    <strong>GEMINI_API_KEY is not configured.</strong> Copy <code>.env.example</code> to <code>.env</code>, add your Gemini API key from Google AI Studio, and click <strong>Process All Invoices</strong> (no server restart needed).
+  </div>
+
+  <section class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Auto-Registered</div>
+      <div class="kpi-val" style="color:var(--green)" id="kpi-auto">0</div>
+      <div class="kpi-sub">Passed all 8 deterministic checks</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Human Approved</div>
+      <div class="kpi-val" style="color:var(--cyan)" id="kpi-approved">0</div>
+      <div class="kpi-sub">Reviewed & posted manually</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Needs Review</div>
+      <div class="kpi-val" style="color:var(--yellow)" id="kpi-review">0</div>
+      <div class="kpi-sub">Held for human sign-off</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Duplicate Blocked</div>
+      <div class="kpi-val" style="color:var(--purple)" id="kpi-dup">0</div>
+      <div class="kpi-sub">Prevented double payment</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Posted Total (JPY)</div>
+      <div class="kpi-val" style="color:var(--blue)" id="kpi-jpy">¥0</div>
+      <div class="kpi-sub" id="kpi-ledger-sub">0 records in :8080 ledger</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">AI Cost & Latency</div>
+      <div class="kpi-val" id="kpi-cost">$0.0000</div>
+      <div class="kpi-sub" id="kpi-latency">0 tokens · avg 0 ms</div>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button class="tab active" id="tab-workbench" onclick="switchTab('workbench')">Intake & Review Workbench</button>
+    <button class="tab" id="tab-ledger" onclick="switchTab('ledger')">Accounting Ledger (:8080)</button>
+  </nav>
+
+  <main class="workspace" id="view-workbench">
+    <aside class="sidebar">
+      <div class="filter-bar">
+        <button class="filter-btn active" onclick="setFilter('all', this)">All</button>
+        <button class="filter-btn" onclick="setFilter('needs_review', this)">Needs Review</button>
+        <button class="filter-btn" onclick="setFilter('registered', this)">Registered</button>
+        <button class="filter-btn" onclick="setFilter('duplicate_blocked', this)">Duplicates</button>
+      </div>
+      <div class="invoice-list" id="invoice-list"></div>
+    </aside>
+
+    <section class="detail-pane" id="detail-pane">
+      <div class="panel" style="grid-column: 1 / -1;">
+        <div class="empty-state">
+          <h3>Select an invoice on the left or click "Process All Invoices"</h3>
+          <p>Each invoice is extracted with Gemini 3.5 Flash-Lite and gated by 8 deterministic accounting checks before touching the ledger.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <main class="ledger-view" id="view-ledger">
+    <div class="ledger-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>Registered Invoices (GET /invoices)</h2>
+          <button class="small" onclick="loadLedger()">Refresh</button>
+        </div>
+        <div class="panel-body">
+          <table>
+            <thead>
+              <tr>
+                <th>Accounting ID</th>
+                <th>Partner</th>
+                <th>Invoice #</th>
+                <th>Issue / Due</th>
+                <th class="num">Lines</th>
+                <th class="num">Total (JPY)</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-invoices-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h2>Supplier Master (GET /partners)</h2>
+        </div>
+        <div class="panel-body">
+          <table>
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Name & Aliases</th>
+                <th>Reg. No (T-Number)</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-partners-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let allRecords = [];
+    let selectedId = null;
+    let currentFilter = 'all';
+    let currentTab = 'workbench';
+
+    function showToast(msg, duration = 3500) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, duration);
+    }
+
+    function fmtJPY(n) {
+      if (n === null || n === undefined || isNaN(n)) return '—';
+      return '¥' + Number(n).toLocaleString('en-US');
+    }
+
+    function esc(str) {
+      return String(str ?? '').replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    function statusLabel(s) {
+      return {
+        auto_registered: 'Auto-Posted',
+        human_approved: 'Approved',
+        needs_review: 'Needs Review',
+        duplicate_blocked: 'Duplicate',
+        rejected: 'Rejected',
+        error: 'Error',
+        pending: 'Pending'
+      }[s] || s;
+    }
+
+    async function refreshAll() {
+      const [statusRes, recRes] = await Promise.all([
+        fetch('/api/status').then(r => r.json()),
+        fetch('/api/records').then(r => r.json())
+      ]);
+
+      // Header pills
+      const dotApi = document.getElementById('dot-api');
+      dotApi.className = 'dot ' + (statusRes.accounting_api_ok ? 'ok' : 'err');
+      const dotLlm = document.getElementById('dot-llm');
+      dotLlm.className = 'dot ' + (statusRes.gemini_configured ? 'ok' : 'warn');
+      document.getElementById('llm-label').textContent =
+        statusRes.gemini_model + (statusRes.gemini_configured ? ' · Key OK' : ' · No Key');
+      document.getElementById('key-banner').style.display = statusRes.gemini_configured ? 'none' : 'block';
+
+      // KPIs
+      document.getElementById('kpi-auto').textContent = statusRes.counts.auto_registered || 0;
+      document.getElementById('kpi-approved').textContent = statusRes.counts.human_approved || 0;
+      document.getElementById('kpi-review').textContent = statusRes.counts.needs_review || 0;
+      document.getElementById('kpi-dup').textContent = statusRes.counts.duplicate_blocked || 0;
+      document.getElementById('kpi-jpy').textContent = fmtJPY(statusRes.registered_jpy);
+      document.getElementById('kpi-ledger-sub').textContent = `${statusRes.ledger_count} records in :8080 ledger`;
+      document.getElementById('kpi-cost').textContent = '$' + Number(statusRes.total_cost_usd || 0).toFixed(4);
+      document.getElementById('kpi-latency').textContent =
+        `${Number(statusRes.total_tokens || 0).toLocaleString()} tokens · avg ${statusRes.avg_latency_ms || 0} ms`;
+
+      allRecords = recRes.records || [];
+      renderSidebar();
+
+      if (selectedId) {
+        const found = allRecords.find(r => r.id === selectedId);
+        if (found) renderDetail(found);
+      } else if (allRecords.length > 0) {
+        const firstReview = allRecords.find(r => r.status === 'needs_review') || allRecords[0];
+        selectedId = firstReview.id;
+        renderSidebar();
+        renderDetail(firstReview);
+      }
+    }
+
+    function setFilter(f, btn) {
+      currentFilter = f;
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderSidebar();
+    }
+
+    function renderSidebar() {
+      const list = document.getElementById('invoice-list');
+      const filtered = allRecords.filter(r => {
+        if (currentFilter === 'all') return true;
+        if (currentFilter === 'registered') return r.status === 'auto_registered' || r.status === 'human_approved';
+        return r.status === currentFilter;
+      });
+
+      if (!filtered.length) {
+        list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted);font-size:12px;">No invoices match this filter.</div>';
+        return;
+      }
+
+      list.innerHTML = filtered.map(r => {
+        const supplier = r.extracted ? r.extracted.supplier_name : 'Not extracted yet';
+        const total = r.extracted ? fmtJPY(r.extracted.total_amount) : '';
+        return `
+          <div class="inv-item ${r.id === selectedId ? 'selected' : ''}" onclick="selectRecord('${esc(r.id)}')">
+            <div class="inv-item-top">
+              <span class="inv-filename">${esc(r.filename)}</span>
+              <span class="badge ${esc(r.status)}">${statusLabel(r.status)}</span>
+            </div>
+            <div class="inv-meta">
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:165px;">${esc(supplier)}</span>
+              <span>${esc(total)}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function selectRecord(id) {
+      selectedId = id;
+      renderSidebar();
+      const rec = allRecords.find(r => r.id === id);
+      if (rec) renderDetail(rec);
+    }
+
+    function renderDetail(rec) {
+      const pane = document.getElementById('detail-pane');
+      const fileUrl = `/api/files/${encodeURIComponent(rec.filename)}`;
+      const docPreview = rec.file_type === 'pdf'
+        ? `<iframe class="doc-frame" src="${fileUrl}"></iframe>`
+        : `<div class="doc-img-wrap"><img src="${fileUrl}" alt="${esc(rec.filename)}" /></div>`;
+
+      let rightContent = '';
+      if (rec.status === 'pending') {
+        rightContent = `
+          <div class="empty-state">
+            <h3>Not Processed Yet</h3>
+            <p>Click below to extract and verify <strong>${esc(rec.filename)}</strong> with Gemini.</p>
+            <button class="primary" onclick="processOne('${esc(rec.filename)}')">Extract & Verify Now</button>
+          </div>
+        `;
+      } else if (rec.status === 'error') {
+        rightContent = `
+          <div class="check-row fail">
+            <div class="check-head"><span>Extraction / Processing Error</span><span class="check-state">ERROR</span></div>
+            <div>${esc(rec.error_message)}</div>
+          </div>
+          <button class="primary" onclick="processOne('${esc(rec.filename)}')">Retry Extraction</button>
+        `;
+      } else if (rec.extracted && rec.verification) {
+        const ex = rec.extracted;
+        const vf = rec.verification;
+        const accData = rec.accounting_response?.body?.data;
+        const checksHtml = vf.checks.map(c => `
+          <div class="check-row ${esc(c.status)}">
+            <div class="check-head">
+              <span>${esc(c.label)} <span style="color:var(--muted);font-weight:400;">(${esc(c.code)})</span></span>
+              <span class="check-state">${esc(c.status.toUpperCase())}</span>
+            </div>
+            <div style="color:var(--text-dim);">${esc(c.message)}</div>
+          </div>
+        `).join('');
+
+        const linesRows = ex.lines.map((ln, idx) => `
+          <tr>
+            <td><input type="text" data-line="${idx}" data-field="description" value="${esc(ln.description)}" /></td>
+            <td style="width:66px;"><input type="number" data-line="${idx}" data-field="quantity" value="${ln.quantity ?? ''}" placeholder="null" /></td>
+            <td style="width:62px;"><input type="text" data-line="${idx}" data-field="unit" value="${esc(ln.unit)}" /></td>
+            <td style="width:86px;"><input type="number" data-line="${idx}" data-field="unit_price" value="${ln.unit_price ?? ''}" placeholder="null" /></td>
+            <td style="width:70px;">
+              <select data-line="${idx}" data-field="tax_rate_percent">
+                <option value="10" ${ln.tax_rate_percent === 10 ? 'selected' : ''}>10%</option>
+                <option value="8" ${ln.tax_rate_percent === 8 ? 'selected' : ''}>8%</option>
+              </select>
+            </td>
+            <td style="width:94px;"><input type="number" class="num" data-line="${idx}" data-field="amount" value="${ln.amount}" /></td>
+          </tr>
+        `).join('');
+
+        const mismatchBtn = (ex.subtotal !== vf.expected_subtotal || ex.tax_amount !== vf.expected_tax || ex.total_amount !== vf.expected_total)
+          ? `<button class="small" onclick="applyExpectedTotals(${vf.expected_subtotal}, ${vf.expected_tax}, ${vf.expected_total})">Apply Recalculated Totals</button>`
+          : '';
+
+        const isPosted = rec.status === 'auto_registered' || rec.status === 'human_approved';
+
+        rightContent = `
+          ${accData ? `
+            <div class="check-row pass" style="margin-bottom:12px;">
+              <div class="check-head">
+                <span>Registered in Accounting Ledger</span>
+                <span class="check-state">${esc(accData.accounting_id)}</span>
+              </div>
+              <div style="color:var(--text-dim);">Partner ${esc(accData.partner_code)} · Invoice ${esc(accData.invoice_number)} · Total ${fmtJPY(accData.total_amount)}</div>
+            </div>
+          ` : ''}
+
+          <div style="font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.04em;">
+            Deterministic Verification Gate (${vf.checks.filter(c=>c.status==='pass').length}/${vf.checks.length} Passed)
+          </div>
+          <div class="check-list">${checksHtml}</div>
+
+          <div style="font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.04em;">
+            Extracted Fields (Editable for Human Review)
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label>Supplier Name (Matched: ${esc(vf.resolved_partner_code || 'NONE')})</label>
+              <input id="f-supplier" value="${esc(ex.supplier_name)}" />
+            </div>
+            <div class="field">
+              <label>Tax Registration No (登録番号)</label>
+              <input id="f-regno" value="${esc(ex.supplier_registration_no || '')}" />
+            </div>
+            <div class="field">
+              <label>Invoice Number (請求書番号)</label>
+              <input id="f-invno" value="${esc(ex.invoice_number)}" />
+            </div>
+            <div class="field">
+              <label>Bank Transfer Details (お振込先)</label>
+              <input id="f-bank" value="${esc(ex.bank_details_raw || '')}" />
+            </div>
+            <div class="field">
+              <label>Issue Date (Raw: ${esc(ex.issue_date_raw)})</label>
+              <input id="f-issue" value="${esc(ex.issue_date)}" />
+            </div>
+            <div class="field">
+              <label>Due Date (Raw: ${esc(ex.due_date_raw)})</label>
+              <input id="f-due" value="${esc(ex.due_date)}" />
+            </div>
+          </div>
+
+          <div style="max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;margin-bottom:12px;">
+            <table style="margin:0;">
+              <thead>
+                <tr>
+                  <th>Description</th>
+                  <th>Qty</th>
+                  <th>Unit</th>
+                  <th>Unit Price</th>
+                  <th>Tax</th>
+                  <th class="num">Amount</th>
+                </tr>
+              </thead>
+              <tbody id="f-lines">${linesRows}</tbody>
+            </table>
+          </div>
+
+          <div class="totals-box">
+            <div class="totals-grid">
+              <div class="field">
+                <label>Subtotal (小計)</label>
+                <input type="number" id="f-subtotal" value="${ex.subtotal}" />
+              </div>
+              <div class="field">
+                <label>Tax (消費税)</label>
+                <input type="number" id="f-tax" value="${ex.tax_amount}" />
+              </div>
+              <div class="field">
+                <label>Total (合計)</label>
+                <input type="number" id="f-total" value="${ex.total_amount}" />
+              </div>
+            </div>
+            <div class="recalc-hint">
+              <span>Deterministic Recalc: Subtotal ${fmtJPY(vf.expected_subtotal)} + Tax ${fmtJPY(vf.expected_tax)} = <strong>${fmtJPY(vf.expected_total)}</strong></span>
+              ${mismatchBtn}
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Human Reviewer Note (saved to audit trail)</label>
+            <input id="f-note" placeholder="e.g., Verified bank change by phone with supplier / Confirmed ¥1 rounding adjustment" value="${esc(rec.human_note || '')}" />
+          </div>
+
+          <div class="action-bar">
+            ${!isPosted ? `<button class="success" onclick="approveRecord('${esc(rec.id)}')">Approve & Post to Ledger</button>` : ''}
+            ${!isPosted ? `<button class="danger" onclick="rejectRecord('${esc(rec.id)}')">Reject / Hold</button>` : ''}
+            <button class="small" onclick="processOne('${esc(rec.filename)}')">Re-Extract</button>
+            ${rec.usage ? `<span style="margin-left:auto;font-size:11px;color:var(--muted);">${rec.usage.total_tokens} tok · ${rec.usage.latency_ms} ms · $${rec.usage.estimated_cost_usd.toFixed(5)}</span>` : ''}
+          </div>
+        `;
+      }
+
+      pane.innerHTML = `
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Original Document · ${esc(rec.filename)}</h2>
+            <a href="${fileUrl}" target="_blank" style="color:var(--blue);font-size:12px;text-decoration:none;">Open full file ↗</a>
+          </div>
+          <div class="panel-body">${docPreview}</div>
+        </div>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Verification & Structured Review</h2>
+            <span class="badge ${esc(rec.status)}">${statusLabel(rec.status)}</span>
+          </div>
+          <div class="panel-body">${rightContent}</div>
+        </div>
+      `;
+    }
+
+    function applyExpectedTotals(sub, tax, tot) {
+      document.getElementById('f-subtotal').value = sub;
+      document.getElementById('f-tax').value = tax;
+      document.getElementById('f-total').value = tot;
+      showToast('Updated totals to deterministic recalculated values. Click "Approve & Post to Ledger" to submit.');
+    }
+
+    async function processAll() {
+      const btn = document.getElementById('btn-process-all');
+      btn.disabled = true;
+      btn.textContent = 'Processing 12 invoices...';
+      showToast('Running Gemini extraction + deterministic verification across all invoices...', 15000);
+      try {
+        const res = await fetch('/api/process-all', { method: 'POST' });
+        const data = await res.json();
+        showToast(`Processed ${data.processed} invoice(s).`);
+        await refreshAll();
+      } catch (e) {
+        showToast('Error: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Process All Invoices';
+      }
+    }
+
+    async function processOne(filename) {
+      showToast(`Extracting ${filename}...`, 10000);
+      const res = await fetch(`/api/process/${encodeURIComponent(filename)}?force=true`, { method: 'POST' });
+      const data = await res.json();
+      showToast(`${filename}: ${statusLabel(data.record.status)}`);
+      await refreshAll();
+    }
+
+    async function uploadFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      showToast(`Uploading & processing ${file.name}...`, 10000);
+      const res = await fetch('/api/upload', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast('Upload failed: ' + (data.detail || res.statusText));
+        return;
+      }
+      selectedId = data.record.id;
+      showToast(`Uploaded ${file.name}: ${statusLabel(data.record.status)}`);
+      event.target.value = '';
+      await refreshAll();
+    }
+
+    async function approveRecord(recordId) {
+      const rec = allRecords.find(r => r.id === recordId);
+      if (!rec || !rec.extracted) return;
+
+      const updatedLines = rec.extracted.lines.map((orig, idx) => {
+        const getVal = (field) => document.querySelector(`[data-line="${idx}"][data-field="${field}"]`)?.value;
+        const qtyRaw = getVal('quantity');
+        const upRaw = getVal('unit_price');
+        return {
+          description: getVal('description') ?? orig.description,
+          quantity: qtyRaw === '' ? null : parseInt(qtyRaw, 10),
+          unit: getVal('unit') || '式',
+          unit_price: upRaw === '' ? null : parseInt(upRaw, 10),
+          amount: parseInt(getVal('amount'), 10),
+          tax_rate_percent: parseInt(getVal('tax_rate_percent'), 10)
+        };
+      });
+
+      const updated = {
+        ...rec.extracted,
+        supplier_name: document.getElementById('f-supplier').value.trim(),
+        supplier_registration_no: document.getElementById('f-regno').value.trim() || null,
+        invoice_number: document.getElementById('f-invno').value.trim(),
+        bank_details_raw: document.getElementById('f-bank').value.trim() || null,
+        issue_date: document.getElementById('f-issue').value.trim(),
+        due_date: document.getElementById('f-due').value.trim(),
+        subtotal: parseInt(document.getElementById('f-subtotal').value, 10),
+        tax_amount: parseInt(document.getElementById('f-tax').value, 10),
+        total_amount: parseInt(document.getElementById('f-total').value, 10),
+        lines: updatedLines
+      };
+
+      const humanNote = document.getElementById('f-note').value.trim() || 'Approved via Review Workbench';
+      const res = await fetch(`/api/records/${encodeURIComponent(recordId)}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ extracted: updated, human_note: humanNote, override_handwriting: true })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast('Approval error: ' + (data.detail || res.statusText));
+        return;
+      }
+      if (data.record.status === 'human_approved') {
+        showToast(`Posted to Accounting Ledger as ${data.record.accounting_response?.body?.data?.accounting_id || 'OK'}!`);
+      } else {
+        showToast('Still blocked by deterministic checks — inspect red items above.', 5000);
+      }
+      await refreshAll();
+    }
+
+    async function rejectRecord(recordId) {
+      const reason = document.getElementById('f-note')?.value.trim() || 'Rejected by human reviewer';
+      await fetch(`/api/records/${encodeURIComponent(recordId)}/reject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason })
+      });
+      showToast('Marked as rejected.');
+      await refreshAll();
+    }
+
+    async function resetAll() {
+      if (!confirm('Clear local intake state and DELETE all invoices from the mock accounting API (:8080)?')) return;
+      await fetch('/api/reset', { method: 'POST' });
+      selectedId = null;
+      showToast('Ledger and local review queue reset.');
+      await refreshAll();
+      if (currentTab === 'ledger') await loadLedger();
+    }
+
+    async function loadLedger() {
+      const res = await fetch('/api/ledger');
+      if (!res.ok) return;
+      const data = await res.json();
+      const invBody = document.getElementById('ledger-invoices-body');
+      invBody.innerHTML = data.invoices.length
+        ? data.invoices.map(i => `
+            <tr>
+              <td><strong style="color:var(--green)">${esc(i.accounting_id)}</strong></td>
+              <td>${esc(i.partner_code)}</td>
+              <td>${esc(i.invoice_number)}</td>
+              <td>${esc(i.issue_date)} → ${esc(i.due_date)}</td>
+              <td class="num">${i.line_count}</td>
+              <td class="num"><strong>${fmtJPY(i.total_amount)}</strong></td>
+            </tr>
+          `).join('')
+        : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px;">No invoices registered in :8080 yet.</td></tr>';
+
+      const pBody = document.getElementById('ledger-partners-body');
+      pBody.innerHTML = data.partners.map(p => `
+        <tr>
+          <td><strong style="color:var(--blue)">${esc(p.partner_code)}</strong></td>
+          <td>
+            <div>${esc(p.name)}</div>
+            <div style="font-size:11px;color:var(--muted);">Aliases: ${esc((p.aliases || []).join(', '))}</div>
+          </td>
+          <td style="font-family:monospace;font-size:12px;">${esc(p.registration_no)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.getElementById('tab-workbench').classList.toggle('active', tab === 'workbench');
+      document.getElementById('tab-ledger').classList.toggle('active', tab === 'ledger');
+      document.getElementById('view-workbench').style.display = tab === 'workbench' ? 'grid' : 'none';
+      document.getElementById('view-ledger').style.display = tab === 'ledger' ? 'block' : 'none';
+      if (tab === 'ledger') loadLedger();
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>
