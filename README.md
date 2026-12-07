@@ -6,7 +6,7 @@ Paper-to-Ledger automates monthly supplier invoice entry without blindly trustin
 
 ```mermaid
 flowchart LR
-    A["PDF / JPG Invoices"] --> B["Gemini 3.5 Flash-Lite<br/>Structured Extraction"]
+    A["PDF / JPG Invoices"] --> B["Pluggable Multimodal LLM<br/>Gemini · OpenAI · Claude"]
     B --> C{"Deterministic<br/>Verification Gate<br/>(8 Checks)"}
     C -->|All checks pass| D["Auto-Register<br/>POST /invoices (:8080)"]
     C -->|Duplicate detected| E["Duplicate Blocked<br/>(Prevent Double Pay)"]
@@ -16,7 +16,7 @@ flowchart LR
 
 ## Key Capabilities
 
-- **Native Multimodal Extraction (`google-genai` Interactions API):** Sends PDFs and scanned JPGs directly to `gemini-3.5-flash-lite` (configurable via `GEMINI_MODEL`) with strict Pydantic JSON schema enforcement (`store=False` for financial privacy) — avoiding brittle OCR pipelines and CJK-font PDF rasterization failures while averaging **2.67 seconds** per invoice.
+- **Pluggable Multimodal Extraction (Gemini · OpenAI · Anthropic Claude):** Implements a common `InvoiceExtractor` interface supporting **Google Gemini** (`google-genai` Interactions API), **OpenAI** (Responses API with native `input_file` and `input_image`) and **Anthropic Claude** (Messages API with native `document` and `image` blocks and forced tool-use JSON). Set any one API key in `.env` (`LLM_PROVIDER=auto` selects it automatically). All 12 sample invoices were live-tested end to end on `gemini-3.5-flash-lite` (averaging **2.67 seconds** per invoice).
 - **8-Point Deterministic Verification Gate:**
   1. **Partner Master Resolution (`PARTNER_MATCH`):** Matches Japan's Qualified Invoice Registration Number (`登録番号`, e.g. `T1010001000101`) first, then normalized company name or Katakana/short aliases (e.g. `ヤマダ製作所` → `P-1001`) against live `GET /partners`.
   2. **Duplicate Invoice Guard (`DUPLICATE_CHECK`):** Pre-checks `(partner_code, invoice_number)` against `GET /invoices` and handles `409 DUPLICATE_INVOICE` to prevent double payments.
@@ -59,10 +59,13 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Add your Gemini API key (free tier available at [Google AI Studio](https://aistudio.google.com/apikey)) to `.env`:
+Add **any one** supported API key to `.env` (`LLM_PROVIDER=auto` automatically selects whichever key is configured; Gemini offers a free tier at [Google AI Studio](https://aistudio.google.com/apikey)):
 
 ```env
+# Pick one (or set LLM_PROVIDER=gemini|openai|anthropic explicitly)
 GEMINI_API_KEY=your-key-here
+# OPENAI_API_KEY=sk-...
+# ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 ### 2. Run Everything with One Command
@@ -92,8 +95,13 @@ pytest -v
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GEMINI_API_KEY` | *(required)* | Google AI Studio API key for multimodal extraction |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model invoked via `google-genai` Interactions API |
+| `LLM_PROVIDER` | `auto` | `auto`, `gemini`, `openai` or `anthropic` (`auto` picks first configured key) |
+| `GEMINI_API_KEY` | *(optional)* | Google AI Studio API key (tested live on all 12 sample invoices) |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model via `google-genai` Interactions API |
+| `OPENAI_API_KEY` | *(optional)* | OpenAI API key (Responses API with native PDF and image input) |
+| `OPENAI_MODEL` | `gpt-4.1-mini` | OpenAI model for structured extraction |
+| `ANTHROPIC_API_KEY` | *(optional)* | Anthropic API key (Messages API with native PDF and image input) |
+| `ANTHROPIC_MODEL` | `claude-sonnet-4-20250514` | Claude model for structured extraction |
 | `ACCOUNTING_API_URL` | `http://127.0.0.1:8080` | Target accounting system API base URL |
 | `ACCOUNTING_API_KEY` | `demo-key-1234` | `X-API-Key` header sent to the accounting API |
 | `APP_PORT` | `8000` | Port for the FastAPI Review Workbench |
@@ -124,13 +132,14 @@ paper-to-ledger/
 │   ├── config.py               # Environment & .env settings
 │   ├── models.py               # Pydantic schemas for extraction, verification & state
 │   ├── accounting_client.py    # Typed HTTP client for the accounting API
-│   ├── extractor.py            # Gemini 3.5 Flash-Lite Interactions API multimodal extractor
+│   ├── extractor.py            # Pluggable multimodal extractors (Gemini, OpenAI, Claude)
 │   ├── verifier.py             # 8-point deterministic verification & triage gate
 │   ├── pipeline.py             # End-to-end orchestrator & JSON state persistence
 │   ├── server.py               # FastAPI backend for review workbench & uploads
 │   ├── cli.py                  # Headless batch processing CLI
 │   └── static/index.html       # Split-pane human review workbench UI
 └── tests/
+    ├── test_extractors.py      # Multi-provider routing & OpenAI/Anthropic adapter tests
     ├── test_verifier.py        # Unit tests for all Japanese invoice & math edge cases
     └── test_integration.py     # Live roundtrip tests against accounting_api.py & FastAPI
 ```

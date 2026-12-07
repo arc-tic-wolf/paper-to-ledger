@@ -2,7 +2,7 @@
 
 - Name: Aninda Sadman
 - Submission date (YYYY-MM-DD): 2026-12-07
-- Hours actually spent: 6.5 hours
+- Hours actually spent: 3.5 hours
 - Repository / how to run it: `https://github.com/arc-tic-wolf/paper-to-ledger` — run `python run.py` (see `README.md`)
 
 ## 1. Understanding the request
@@ -27,7 +27,7 @@
 - **Native multimodal extraction (`gemini-3.5-flash-lite`)** supporting text PDFs, multi-page PDFs, image-only PDFs and skewed JPG scans through one unified pipeline.
 - **8-point deterministic verification gate** covering partner T-number and alias resolution, duplicate detection, Wareki (`令和`) date cross-checking, line-level math, `△` negative discounts, per-tax-code floor tax reconciliation, handwritten fraud-risk classification and confidence gating.
 - **Split-pane Human Review Workbench** (FastAPI + single-page HTML/JS) displaying the original PDF or scan beside verification badges, editable fields, audit notes and live `:8080` ledger inspection.
-- **Single-command launcher (`python run.py`)**, headless CLI mode and a 12-test `pytest` unit and integration suite.
+- **Single-command launcher (`python run.py`)**, headless CLI mode, pluggable LLM provider support (`Gemini`, `OpenAI` and `Anthropic Claude` via `.env`) and a 16-test `pytest` unit and integration suite.
 
 **What you left out, and why**
 - **Email/folder watcher & SSO authentication:** Out of scope for an 8-hour local prototype; the CEO explicitly asked "to see something working first" on the 12 sample files.
@@ -38,7 +38,7 @@
 
 **End-to-end flow:** `PDF/JPG File → Gemini 3.5 Flash-Lite (Structured JSON, temperature=0.0, store=False) → 8-Point Deterministic Verifier → Auto-POST to /invoices OR Hold in Review Workbench → Human Edit/Approve → POST /invoices`.
 
-- **LLM Choice — Gemini 3.5 Flash-Lite via `google-genai` Interactions API:** Chosen because it accepts native PDFs and JPGs directly, reads Japanese business layouts and multi-page tables accurately, enforces strict Pydantic JSON schemas via `response_format` and offers low latency and free-tier access.
+- **Provider-agnostic extraction layer (`InvoiceExtractor`):** Although all 12 sample invoices were live-tested on `gemini-3.5-flash-lite` (free tier, 2.67s avg), the extractor is decoupled behind a clean `InvoiceExtractor` interface with drop-in **OpenAI** (Responses API) and **Anthropic Claude** (Messages API) adapters selectable via `LLM_PROVIDER` in `.env` — avoiding vendor lock-in.
 - **Decided against `gemini-3.8-flash` after live benchmarking:** I initially tested `gemini-3.8-flash` on `invoice_01.pdf`, which took **104–122 seconds** due to server-side thinking tokens (2,745 total tokens; `thinking_level="minimal"` is unsupported on that model). Switching to `gemini-3.5-flash-lite` cut latency **38×** to an average of **2.67 seconds** across all 12 invoices with identical 12/12 accuracy.
 - **Decided against OCR + Regex/Template pipelines (Tesseract / pdfplumber):** Text-layer PDFs omit embedded CJK fonts in naive rasterizers, copier scans are skewed and contain red-pen handwriting, and layouts vary by supplier — native multimodal vision handles all three cleanly.
 - **Decided against an LLM-as-Judge verifier:** Arithmetic, tax floor rounding, Wareki date conversion and duplicate detection must be 100% deterministic Python code, never probabilistic LLM guesses.
@@ -101,6 +101,6 @@ Based on actual measured usage across the 12-invoice batch (`gemini-3.5-flash-li
 
 ## 8. What you would do with another 8 hours
 
-1. **Automated ingestion & multi-invoice PDF splitting (Priority 1):** Watch an email inbox or shared scan folder and split multi-invoice PDF bundles into individual documents so staff never have to upload files manually.
-2. **PostgreSQL audit log, async job queue & bank-account master cross-check (Priority 2):** Replace local JSON persistence with PostgreSQL, add exponential-backoff worker retries, and validate extracted `お振込先` bank details against a verified supplier bank master to catch subtle BEC fraud even without red-pen edits.
-3. **Evaluation benchmark harness & regression suite (Priority 3):** Build a golden labeled dataset of 50+ Japanese invoices to measure field-level precision/recall whenever prompts or Gemini model versions change.
+1. **Automated email/folder ingestion & multi-invoice PDF splitting (Priority 1):** Watch an accounting inbox or shared copier folder and split batched multi-invoice PDFs into individual documents before extraction. **Why #1:** Staff still have to upload files manually today; removing that friction delivers the biggest immediate reduction in month-end overtime for the CEO's team.
+2. **PostgreSQL audit log, async job queue & bank-account master cross-check (Priority 2):** Replace local JSON persistence with PostgreSQL, add exponential-backoff worker retries and validate extracted `お振込先` bank details against a verified supplier bank master. **Why #2:** Once ingestion is automated, concurrency and subtle wire-fraud (BEC) attacks without red-pen markings become the primary operational and financial risks.
+3. **Golden 50+ invoice evaluation harness & regression suite (Priority 3):** Build a labeled Japanese invoice benchmark set to track field-level precision, recall and confidence calibration across Gemini, OpenAI and Claude updates. **Why #3:** Automated regression scoring pays off continuously after the core ingestion pipeline and financial controls are in place, preventing silent accuracy drift when prompts or model versions change.
